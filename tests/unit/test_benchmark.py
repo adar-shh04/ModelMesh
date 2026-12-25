@@ -626,6 +626,28 @@ async def test_auth_errors_stop_the_lane_and_are_not_recorded(tmp_path: Path) ->
 
 
 @pytest.mark.anyio
+async def test_a_dropped_connection_is_deferred_and_the_run_continues(tmp_path: Path) -> None:
+    """Regression (2026-12-25): one dropped connection to the gateway ended the run for every provider."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body["metadata"]["bench_item"] == "a" or body["model"].startswith("down/"):
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+        return completion("2")
+
+    runner, http, _ = paced_runner(handler, tmp_path)
+    items = [numeric_item(name) for name in "abcde"]
+    await runner.collect(items, ["m/x", "down/y"])
+    assert [row["item_id"] for row in runner.observations.read()] == list("bcde")
+    deferred = [(row["model"], row["item_id"], row["error_code"]) for row in runner.deferrals.read()]
+    assert ("m/x", "a", "RemoteProtocolError") in deferred
+    assert runner.lanes["m"].stopped_reason is None
+    assert len([row for row in deferred if row[0] == "down/y"]) == 3
+    assert runner.lanes["down"].stopped_reason == "capacity"
+    await http.aclose()
+
+
+@pytest.mark.anyio
 async def test_real_failures_are_recorded_once_without_client_retry(tmp_path: Path) -> None:
     calls = 0
 

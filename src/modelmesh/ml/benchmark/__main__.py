@@ -36,6 +36,8 @@ def client() -> httpx.AsyncClient:
         base_url=os.environ["MODELMESH_BENCH_BASE_URL"],
         headers={"Authorization": f"Bearer {os.environ['MODELMESH_BENCH_API_KEY']}"},
         timeout=300.0,
+        # Paced requests are seconds apart, about when the server drops idle connections, so never reuse one.
+        limits=httpx.Limits(max_keepalive_connections=0),
     )
 
 

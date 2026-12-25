@@ -47,4 +47,6 @@ $runArgs = @("-m", "modelmesh.ml.benchmark", "run", "--profile", $Profile, "--ru
 foreach ($lane in $selected) { $runArgs += @("--pace", $paceByLane[$lane]) }
 if ($selected -contains "ollama") { $runArgs += @("--warmup", "ollama") }
 Write-Host "Profile: $Profile  Run: $RunId  Models: $models"
+# With Stop, Windows PowerShell ends the script (and p1_loop) at the runner's first stderr line and loses the traceback.
+$ErrorActionPreference = "Continue"
 & .venv\Scripts\python.exe @runArgs

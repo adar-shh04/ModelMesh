@@ -232,7 +232,15 @@ class BenchmarkRunner:
                 await self._sleep(retry_delay(response, attempt))
         return response, int((self._clock() - started) * 1000)
 
-    def _defer(self, lane: Lane, item_id: str, model: str, response: httpx.Response | None, kind: str) -> None:
+    def _defer(
+        self,
+        lane: Lane,
+        item_id: str,
+        model: str,
+        response: httpx.Response | None,
+        kind: str,
+        error: str = "lane_budget_spent",
+    ) -> None:
         lane.consecutive_deferrals += 1
         self.deferrals.append(
             {
@@ -240,7 +248,7 @@ class BenchmarkRunner:
                 "model": model,
                 "kind": kind,
                 "http_status": response.status_code if response is not None else None,
-                "error_code": error_code_of(response) if response is not None else "lane_budget_spent",
+                "error_code": error_code_of(response) if response is not None else error,
                 "retry_after": response.headers.get("retry-after") if response is not None else None,
                 "at": now_iso(),
             }
@@ -304,7 +312,12 @@ class BenchmarkRunner:
         return row
 
     async def _collect_one(self, item: BenchItem, model: str, lane: Lane) -> None:
-        response, elapsed = await self._post(lane, self._request_body(item, model, lane))
+        try:
+            response, elapsed = await self._post(lane, self._request_body(item, model, lane))
+        except httpx.TransportError as exc:
+            # The gateway connection failed, so nothing was learned about the model: leave the cell pending.
+            self._defer(lane, item.item_id, model, None, "generation", type(exc).__name__)
+            return
         if response is None:
             return
         if response.status_code in CAPACITY_STATUS or response.status_code == 402:
@@ -424,24 +437,28 @@ class BenchmarkRunner:
         routing: dict[str, Any] = {"fallback": "none"}
         if lane.pacing.timeout_ms is not None:
             routing["timeout_ms"] = lane.pacing.timeout_ms
-        response, _ = await self._post(
-            lane,
-            {
-                "model": judge_model,
-                "messages": prompt.messages,
-                "temperature": 0,
-                "max_tokens": 1024,
-                "reasoning_effort": "low",
-                "response_format": prompt.response_format,
-                "cache": {"mode": "off"},
-                "routing": routing,
-                "metadata": {
-                    "application": APPLICATION,
-                    "task_type": "evaluation_judge",
-                    "correlation_id": self._run_id,
+        try:
+            response, _ = await self._post(
+                lane,
+                {
+                    "model": judge_model,
+                    "messages": prompt.messages,
+                    "temperature": 0,
+                    "max_tokens": 1024,
+                    "reasoning_effort": "low",
+                    "response_format": prompt.response_format,
+                    "cache": {"mode": "off"},
+                    "routing": routing,
+                    "metadata": {
+                        "application": APPLICATION,
+                        "task_type": "evaluation_judge",
+                        "correlation_id": self._run_id,
+                    },
                 },
-            },
-        )
+            )
+        except httpx.TransportError as exc:
+            self._defer(lane, item.item_id, row["model"], None, "judge", type(exc).__name__)
+            return
         if response is None:
             return
         if response.status_code in CAPACITY_STATUS or response.status_code == 402:
