@@ -171,3 +171,7 @@ Collection stopped on 2026-11-17 and resumed on 2026-12-25 with the same item se
    - The 184 empty rows with an automatic metric all score 0. The other 126 (`musique_plan`, `qrecc`) wait for the judge, which receives the empty output as it is.
    - The caps, prompts and scoring stay unchanged, and no row is removed. Results for this model therefore describe it **under these caps**, not its best possible quality, and the report must give the empty-answer rate per task type next to its scores.
    - To find this, the automatic scores of these empty rows were read, for this one model. No acceptance comparison between models and no router metric was looked at.
+
+## Amendment, 2026-12-29: 18 slow local rows collected again (no acceptance or router metric was looked at)
+
+From 16:05Z to 16:53Z on 2026-12-25 the laptop slowed down for an unknown reason. Structured-output questions for `ollama/qwen3:4b`, which had run at about 220 ms per token, took up to 372 ms, and 3 of the 18 rows in that window hit the deadline. Those are the only deadline failures among this model's 80 `jsonschemabench` items. **Decided by the owner on 2026-12-29: quarantine all 18 rows and collect them again.** The rule selects by model and time only, so rows that succeeded are replaced as well. The rows are in `full-2026-11-16-local/quarantine.jsonl`, and the file before this step is `observations.before-quarantine-2026-12-29.jsonl`. The model, Ollama version, prompts, limits and gateway image are unchanged.
